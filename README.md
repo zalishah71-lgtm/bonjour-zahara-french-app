@@ -1,22 +1,15 @@
-{
-  "name": "Bonjour Zahara - French Learning App",
-  "short_name": "Bonjour Zahara",
-  "description": "A personalised beginner French learning app for real-life speaking in France.",
-  "start_url": "./index.html",
-  "display": "standalone",
-  "background_color": "#FFFDF5",
-  "theme_color": "#F7C948",
-  "orientation": "portrait",
-  "icons": [
-    {
-      "src": "icons/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png"
-    },
-    {
-      "src": "icons/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png"
-    }
-  ]
-}
+# Bonjour Zahara French App V2
+
+Version 2 includes 10 complete beginner lessons:
+1. Je veux
+2. Je dois
+3. Je peux
+4. Je vais
+5. Vous aimez ?
+6. Tu aimes ?
+7. Vous voulez ?
+8. Tu veux ?
+9. Je voudrais
+10. Review
+
+Upload these files to your existing GitHub repository and commit changes.
