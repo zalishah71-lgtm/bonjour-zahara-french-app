@@ -1,23 +1,468 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Bonjour Zahara - French Learning App</title>
-  <link rel="manifest" href="manifest.json" />
-  <meta name="theme-color" content="#F7C948" />
-  <link rel="apple-touch-icon" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="styles.css" />
-</head>
-<body>
-  <div id="app"></div>
-  <script src="app.js"></script>
-  <script>
-    if ("serviceWorker" in navigator) {
-      window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js").catch(console.error);
-      });
-    }
-  </script>
-</body>
-</html>
+
+const state = {
+  screen: "home",
+  progress: JSON.parse(localStorage.getItem("bz_progress") || '{"lesson":false,"cards":false,"listen":false,"speak":false,"quiz":false}'),
+  cardIndex: 0,
+  cardFlipped: false,
+  quizIndex: 0,
+  score: 0,
+  selected: null,
+  mistakes: JSON.parse(localStorage.getItem("bz_mistakes") || "[]")
+};
+
+const lessons = [
+  { title: "Je veux", meaning: "I want", focus: "cafés, bakeries, shops", icon: "☕", open: true },
+  { title: "Je dois", meaning: "I have to / I must", focus: "appointments and daily tasks", icon: "📅", open: false },
+  { title: "Je peux", meaning: "I can / Can I", focus: "asking politely", icon: "🙋", open: false },
+  { title: "Je vais", meaning: "I am going to", focus: "plans and directions", icon: "🧭", open: false },
+  { title: "Vous aimez ?", meaning: "Do you like?", focus: "polite social talk", icon: "💬", open: false },
+  { title: "Tu aimes ?", meaning: "Do you like?", focus: "family and friends", icon: "👨‍👩‍👦", open: false },
+  { title: "Vous voulez ?", meaning: "Do you want?", focus: "shops and clients", icon: "🛍️", open: false },
+  { title: "Tu veux ?", meaning: "Do you want?", focus: "partner and son", icon: "❤️", open: false },
+  { title: "Je voudrais", meaning: "I would like", focus: "soft polite French", icon: "✨", open: false },
+  { title: "Review", meaning: "Power verb test", focus: "speaking confidence", icon: "🏆", open: false },
+];
+
+const sentences = [
+  { fr: "Je veux un café.", en: "I want a coffee.", sound: "zhuh vuh un kah-fay", context: "café" },
+  { fr: "Je veux une baguette.", en: "I want a baguette.", sound: "zhuh vuh une bah-get", context: "bakery" },
+  { fr: "Je veux de l’eau.", en: "I want water.", sound: "zhuh vuh duh low", context: "café" },
+  { fr: "Je veux payer par carte.", en: "I want to pay by card.", sound: "zhuh vuh pay-yay par kart", context: "shop" },
+  { fr: "Je veux apprendre le français.", en: "I want to learn French.", sound: "zhuh vuh ah-prond luh fron-seh", context: "learning" },
+  { fr: "Je veux parler avec les locaux.", en: "I want to speak with locals.", sound: "zhuh vuh par-lay ah-vek lay lo-ko", context: "real life" },
+  { fr: "Je veux aller au marché.", en: "I want to go to the market.", sound: "zhuh vuh ah-lay oh mar-shay", context: "market" },
+  { fr: "Je veux prendre rendez-vous.", en: "I want to make an appointment.", sound: "zhuh vuh prond ron-day-voo", context: "appointment" },
+  { fr: "Je veux voir mon fils.", en: "I want to see my son.", sound: "zhuh vuh vwahr mon fees", context: "family" },
+  { fr: "Je veux faire une balade en moto.", en: "I want to go for a motorbike ride.", sound: "zhuh vuh fair une bah-lad on mo-to", context: "motorbike" },
+];
+
+const cards = [
+  { front: "I want", back: "Je veux", sound: "zhuh vuh" },
+  { front: "I want a coffee", back: "Je veux un café", sound: "zhuh vuh un kah-fay" },
+  { front: "I want a baguette", back: "Je veux une baguette", sound: "zhuh vuh une bah-get" },
+  { front: "I want to pay by card", back: "Je veux payer par carte", sound: "zhuh vuh pay-yay par kart" },
+  { front: "I want to speak with locals", back: "Je veux parler avec les locaux", sound: "zhuh vuh par-lay ah-vek lay lo-ko" },
+  { front: "I want to make an appointment", back: "Je veux prendre rendez-vous", sound: "zhuh vuh prond ron-day-voo" },
+];
+
+const quizzes = [
+  { q: "What does “Je veux” mean?", options: ["I can", "I want", "I must", "I am going"], answer: "I want" },
+  { q: "Choose: I want a coffee.", options: ["Je veux un café.", "Je dois un café.", "Je peux un café.", "Je vais un café."], answer: "Je veux un café." },
+  { q: "Complete: Je veux payer ___ carte.", options: ["en", "à", "par", "avec"], answer: "par" },
+  { q: "Choose the bakery sentence.", options: ["Je veux une baguette.", "Je veux voir mon fils.", "Je veux parler français.", "Je veux une moto."], answer: "Je veux une baguette." },
+  { q: "Which sounds softer and more polite than “Je veux”?", options: ["Je voudrais", "Je dois", "Je parle", "Je suis"], answer: "Je voudrais" },
+];
+
+function save() {
+  localStorage.setItem("bz_progress", JSON.stringify(state.progress));
+  localStorage.setItem("bz_mistakes", JSON.stringify(state.mistakes));
+}
+
+function setScreen(name) {
+  state.screen = name;
+  render();
+}
+
+function mark(key) {
+  state.progress[key] = true;
+  save();
+  render();
+}
+
+function getProgress() {
+  const values = Object.values(state.progress);
+  return Math.round((values.filter(Boolean).length / values.length) * 100);
+}
+
+function speak(text, slow = false) {
+  if (!("speechSynthesis" in window)) {
+    alert("Audio is not available on this device/browser.");
+    return;
+  }
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "fr-FR";
+  u.rate = slow ? 0.62 : 0.92;
+  speechSynthesis.cancel();
+  speechSynthesis.speak(u);
+}
+
+function renderHeader() {
+  return `
+    <header class="header">
+      <div class="brand-row">
+        <div style="display:flex;gap:12px;align-items:center;">
+          <div class="logo">🇫🇷</div>
+          <div>
+            <h1>Bonjour Zahara</h1>
+            <p class="subtitle">Real-life French for your life in France</p>
+          </div>
+        </div>
+      </div>
+      <div class="badges">
+        <span class="badge">🔥 Day 1 streak</span>
+        <span class="badge">📍 Le Bar-sur-Loup</span>
+        <span class="badge">🎯 A1 beginner</span>
+      </div>
+    </header>
+  `;
+}
+
+function homeScreen() {
+  const progress = getProgress();
+  return `
+    <section class="screen active">
+      <div class="card hero">
+        <p class="eyebrow">A1 · Lesson 1</p>
+        <h2 class="title">Je veux</h2>
+        <p class="description">Learn how to say what you want in cafés, bakeries, shops, markets, appointments, and daily life.</p>
+        <div class="master-phrase">Je veux parler avec les locaux.</div>
+        <p class="translation">I want to speak with locals.</p>
+        <div class="sound">Pronunciation: <b>zhuh vuh par-lay ah-vek lay lo-ko</b></div>
+        <div class="button-row">
+          <button onclick="setScreen('lesson')">Start Lesson 1</button>
+          <button class="secondary" onclick="setScreen('practice')">Practice Speaking</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <p class="eyebrow">Today’s plan</p>
+        <h2 class="title" style="font-size:23px;">20–30 minutes only</h2>
+        <div class="progress-wrap"><div class="progress-bar" style="width:${progress}%"></div></div>
+        <p class="small">${progress}% complete today</p>
+        <ul>
+          <li>Learn 10 useful sentences</li>
+          <li>Listen slowly, then normal speed</li>
+          <li>Repeat pronunciation out loud</li>
+          <li>Role-play a café or bakery situation</li>
+          <li>Complete a short quiz</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <p class="eyebrow">First 10 beginner lessons</p>
+        <div class="lesson-list">
+          ${lessons.map((l, i) => `
+            <div class="lesson-item" ${l.open ? `onclick="setScreen('lesson')"` : ""}>
+              <div class="lesson-icon">${l.icon}</div>
+              <div>
+                <div class="lesson-name">Lesson ${i + 1}: ${l.title}</div>
+                <div class="lesson-focus">${l.meaning} · ${l.focus}</div>
+              </div>
+              <div class="lock">${l.open ? "START" : "LOCKED"}</div>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    </section>
+  `;
+}
+
+function courseScreen() {
+  return `
+    <section class="screen active">
+      <div class="card">
+        <p class="eyebrow">Course map</p>
+        <h2 class="title">A1 then A2</h2>
+        <p class="description">The full app is designed around your real life in France, not random words.</p>
+      </div>
+
+      <div class="card">
+        <p class="eyebrow">A1 modules</p>
+        ${[
+          "Power sentences for real life",
+          "Bonjour, politeness & introductions",
+          "Bakery, café & market",
+          "Supermarket & shopping",
+          "Pharmacy, doctor & appointments",
+          "Neighbours & small talk",
+          "Directions around Le Bar-sur-Loup",
+          "Phone calls & bookings",
+          "Beauty/clinic conversations",
+          "DELF A1 review"
+        ].map((x, i) => `<span class="level-pill">${i + 1}. ${x}</span>`).join("")}
+      </div>
+
+      <div class="card">
+        <p class="eyebrow">A2 modules</p>
+        ${[
+          "Talking about your life in France",
+          "Explaining problems clearly",
+          "Changing plans and appointments",
+          "Talking about the past",
+          "Opinions and preferences",
+          "Motorbike trips and weekends",
+          "Longer local conversations",
+          "Clinic and client communication",
+          "Practical administration French",
+          "DELF A2 review"
+        ].map((x, i) => `<span class="level-pill">${i + 1}. ${x}</span>`).join("")}
+      </div>
+    </section>
+  `;
+}
+
+function lessonScreen() {
+  return `
+    <section class="screen active">
+      <div class="card hero">
+        <p class="eyebrow">Full first lesson</p>
+        <h2 class="title">Je veux = I want</h2>
+        <p class="description">This is your first power verb. Later you will learn “Je voudrais”, which is more polite, but “Je veux” helps you understand the structure first.</p>
+      </div>
+
+      ${sentences.map(s => `
+        <div class="sentence-card">
+          <span class="context">${s.context}</span>
+          <div class="french">${s.fr}</div>
+          <div class="english">${s.en}</div>
+          <div class="sound">${s.sound}</div>
+          <div class="grid-two" style="margin-top:10px;">
+            <button class="secondary" onclick="speak('${s.fr.replaceAll("'", "\\'")}', true)">Slow</button>
+            <button class="secondary" onclick="speak('${s.fr.replaceAll("'", "\\'")}', false)">Normal</button>
+          </div>
+        </div>
+      `).join("")}
+
+      <div class="card">
+        <p class="eyebrow">Simple grammar</p>
+        <h2 class="title" style="font-size:23px;">Pattern</h2>
+        <p><b>Je veux + thing</b></p>
+        <p>Je veux un café. I want a coffee.</p>
+        <p>Je veux une baguette. I want a baguette.</p>
+        <br />
+        <p><b>Je veux + action</b></p>
+        <p>Je veux parler. I want to speak.</p>
+        <p>Je veux apprendre. I want to learn.</p>
+      </div>
+
+      <button onclick="mark('lesson'); setScreen('cards')">Continue to flashcards</button>
+    </section>
+  `;
+}
+
+function cardsScreen() {
+  const c = cards[state.cardIndex];
+  return `
+    <section class="screen active">
+      <div class="card">
+        <p class="eyebrow">Flashcards</p>
+        <h2 class="title">Tap to reveal</h2>
+        <p class="description">Card ${state.cardIndex + 1} of ${cards.length}</p>
+      </div>
+
+      <div class="flashcard" onclick="state.cardFlipped = !state.cardFlipped; render();">
+        ${state.cardFlipped ? `
+          <div>
+            <div class="eyebrow">French</div>
+            <div class="flash-big">${c.back}</div>
+            <div class="sound" style="margin-top:18px;">${c.sound}</div>
+          </div>
+        ` : `
+          <div>
+            <div class="eyebrow">English</div>
+            <div class="flash-big">${c.front}</div>
+            <div class="flash-small">Tap to see French</div>
+          </div>
+        `}
+      </div>
+
+      <div class="grid-two" style="margin-top:14px;">
+        <button class="secondary" onclick="prevCard()">Previous</button>
+        <button onclick="nextCard()">Next</button>
+      </div>
+      <button class="secondary" style="margin-top:10px;" onclick="mark('cards'); setScreen('practice')">Mark cards complete</button>
+    </section>
+  `;
+}
+
+function prevCard() {
+  state.cardIndex = Math.max(0, state.cardIndex - 1);
+  state.cardFlipped = false;
+  render();
+}
+
+function nextCard() {
+  state.cardIndex = (state.cardIndex + 1) % cards.length;
+  state.cardFlipped = false;
+  render();
+}
+
+function practiceScreen() {
+  return `
+    <section class="screen active">
+      <div class="card">
+        <p class="eyebrow">Listening</p>
+        <h2 class="title">Slow then normal</h2>
+        <p class="description">Press the buttons and repeat out loud after the voice.</p>
+        <div class="button-row">
+          <button onclick="speak('Je veux un café. Je veux une baguette. Je veux payer par carte.', true)">Play slow French</button>
+          <button class="secondary" onclick="speak('Je veux un café, une baguette, et je veux payer par carte.', false)">Play normal French</button>
+        </div>
+        <button class="secondary" style="margin-top:10px;" onclick="mark('listen')">Mark listening complete</button>
+      </div>
+
+      <div class="card">
+        <p class="eyebrow">Speaking role-play</p>
+        <h2 class="title" style="font-size:24px;">Café in France</h2>
+        <div class="dialogue-line"><b>Waiter:</b> Bonjour Madame. Vous voulez quoi ?</div>
+        <div class="dialogue-line role-you"><b>You:</b> Bonjour. Je veux un café, s’il vous plaît.</div>
+        <div class="dialogue-line"><b>Waiter:</b> Avec sucre ?</div>
+        <div class="dialogue-line role-you"><b>You:</b> Non merci. Je veux de l’eau aussi.</div>
+        <div class="dialogue-line"><b>Waiter:</b> Très bien.</div>
+        <div class="dialogue-line role-you"><b>You:</b> Merci beaucoup.</div>
+        <div class="tip"><b>Polite tip:</b> In real life, say Bonjour first. Later, replace “Je veux” with “Je voudrais” to sound softer.</div>
+        <button style="margin-top:12px;" onclick="mark('speak'); setScreen('quiz')">I practised speaking</button>
+      </div>
+    </section>
+  `;
+}
+
+function quizScreen() {
+  const q = quizzes[state.quizIndex];
+  return `
+    <section class="screen active">
+      <div class="card">
+        <p class="eyebrow">Quiz</p>
+        <h2 class="title" style="font-size:24px;">Question ${state.quizIndex + 1} of ${quizzes.length}</h2>
+        <p class="description">${q.q}</p>
+      </div>
+
+      <div class="card">
+        ${q.options.map(o => {
+          let cls = "quiz-option";
+          if (state.selected) {
+            if (o === q.answer) cls += " correct";
+            if (o === state.selected && o !== q.answer) cls += " wrong";
+          }
+          return `<button class="${cls}" onclick="selectAnswer('${o.replaceAll("'", "\\'")}')">${o}</button>`;
+        }).join("")}
+
+        ${state.selected ? `
+          <div class="feedback ${state.selected === q.answer ? "good" : "bad"}">
+            ${state.selected === q.answer ? "Correct! Great job." : "Not yet. Correct answer: " + q.answer}
+          </div>
+          <button onclick="nextQuiz()">Next</button>
+        ` : ""}
+      </div>
+    </section>
+  `;
+}
+
+function selectAnswer(option) {
+  if (state.selected) return;
+  state.selected = option;
+  const q = quizzes[state.quizIndex];
+  if (option === q.answer) {
+    state.score += 1;
+  } else {
+    state.mistakes.push({ question: q.q, correct: q.answer, chosen: option, date: new Date().toISOString() });
+  }
+  save();
+  render();
+}
+
+function nextQuiz() {
+  state.selected = null;
+  if (state.quizIndex < quizzes.length - 1) {
+    state.quizIndex += 1;
+  } else {
+    state.progress.quiz = true;
+    save();
+    setScreen("progress");
+    return;
+  }
+  render();
+}
+
+function progressScreen() {
+  const progress = getProgress();
+  return `
+    <section class="screen active">
+      <div class="card hero">
+        <p class="eyebrow">Progress tracker</p>
+        <h2 class="title">${progress}% complete today</h2>
+        <div class="progress-wrap"><div class="progress-bar" style="width:${progress}%"></div></div>
+      </div>
+
+      <div class="grid-two">
+        <div class="card">
+          <p class="eyebrow">Quiz score</p>
+          <div class="flash-big" style="font-size:32px;">${state.score}/${quizzes.length}</div>
+        </div>
+        <div class="card">
+          <p class="eyebrow">Streak</p>
+          <div class="flash-big" style="font-size:32px;">1 🔥</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <p class="eyebrow">Weak-area repetition</p>
+        <h2 class="title" style="font-size:23px;">Mistakes to repeat</h2>
+        ${state.mistakes.length ? state.mistakes.slice(-5).map(m => `
+          <div class="sentence-card">
+            <b>${m.question}</b>
+            <p class="small">Correct: ${m.correct}</p>
+          </div>
+        `).join("") : `<p class="description">No mistakes saved yet. Amazing.</p>`}
+      </div>
+
+      <div class="card">
+        <p class="eyebrow">Homework</p>
+        <ol>
+          <li>Say “Je veux” 20 times: <b>zhuh vuh</b>.</li>
+          <li>Repeat all 10 sentences out loud.</li>
+          <li>Use one sentence today in real life.</li>
+          <li>Remember the softer upgrade: <b>Je voudrais</b>.</li>
+        </ol>
+      </div>
+
+      <button class="secondary" onclick="resetApp()">Reset progress</button>
+    </section>
+  `;
+}
+
+function resetApp() {
+  localStorage.removeItem("bz_progress");
+  localStorage.removeItem("bz_mistakes");
+  location.reload();
+}
+
+function bottomNav() {
+  const items = [
+    ["home", "🏠", "Home"],
+    ["course", "🗺️", "Course"],
+    ["lesson", "📘", "Lesson"],
+    ["cards", "🔁", "Cards"],
+    ["progress", "🏆", "Progress"]
+  ];
+  return `
+    <nav class="bottom-nav">
+      ${items.map(([key, icon, label]) => `
+        <button class="nav-btn ${state.screen === key ? "active" : ""}" onclick="setScreen('${key}')">
+          <span class="nav-icon">${icon}</span>${label}
+        </button>
+      `).join("")}
+    </nav>
+  `;
+}
+
+function render() {
+  let content = "";
+  if (state.screen === "home") content = homeScreen();
+  if (state.screen === "course") content = courseScreen();
+  if (state.screen === "lesson") content = lessonScreen();
+  if (state.screen === "cards") content = cardsScreen();
+  if (state.screen === "practice") content = practiceScreen();
+  if (state.screen === "quiz") content = quizScreen();
+  if (state.screen === "progress") content = progressScreen();
+
+  document.getElementById("app").innerHTML = `
+    <div class="app-shell">
+      ${renderHeader()}
+      ${content}
+    </div>
+    ${bottomNav()}
+  `;
+}
+
+render();
